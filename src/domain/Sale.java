@@ -12,11 +12,16 @@ public class Sale implements Serializable {
     private final String saleId;
     private final LocalDateTime dateTime;
     private final Employee employee;
+    private final Customer customer;
     private final ArrayList<SaleItem> items;
     private boolean registered;
     private boolean cancelled;
 
     public Sale(String saleId, Employee employee) {
+        this(saleId, employee, null);
+    }
+
+    public Sale(String saleId, Employee employee, Customer customer) {
         if (saleId == null || saleId.isBlank()) {
             throw new IllegalArgumentException("Sale id cannot be empty.");
         }
@@ -25,6 +30,7 @@ public class Sale implements Serializable {
         }
         this.saleId = saleId.trim();
         this.employee = employee;
+        this.customer = customer;
         this.dateTime = LocalDateTime.now();
         this.items = new ArrayList<>();
         this.registered = false;
@@ -97,5 +103,9 @@ public class Sale implements Serializable {
         return String.format("Sale %s - %s - %s - Total: $%.2f%s",
                 saleId, dateTime.toLocalDate(), employee.getFullName(), calculateTotal(),
                 cancelled ? " (cancelled)" : "");
+    }
+
+    public Customer getCustomer() {
+        return customer;
     }
 }

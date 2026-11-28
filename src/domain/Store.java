@@ -1,6 +1,7 @@
 package domain;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.util.ArrayList;
 
 /** Central class: keeps products, employees and sales, and applies the business rules. */
@@ -12,6 +13,7 @@ public class Store implements Serializable {
     private String location;
     private final ArrayList<Product> products;
     private final ArrayList<Employee> employees;
+    private final ArrayList<Customer> customers;
     private final ArrayList<Sale> sales;
 
     public Store(String name, String location) {
@@ -21,6 +23,7 @@ public class Store implements Serializable {
         this.location = location.trim();
         this.products = new ArrayList<>();
         this.employees = new ArrayList<>();
+        this.customers = new ArrayList<>();
         this.sales = new ArrayList<>();
     }
 
@@ -135,6 +138,29 @@ public class Store implements Serializable {
         getExistingProduct(code).addStock(quantity);
     }
 
+    /** Adds or removes stock according to the supplied delta. */
+    public void adjustStock(String code, int delta) {
+        Product product = getExistingProduct(code);
+        if (delta > 0) {
+            product.addStock(delta);
+        } else if (delta < 0) {
+            product.removeStock(-delta);
+        }
+    }
+
+    /** Deletes a product only when it has no sales history. */
+    public void removeProduct(String code) {
+        Product product = getExistingProduct(code);
+        for (Sale sale : sales) {
+            for (SaleItem item : sale.getItems()) {
+                if (item.getProduct().getCode().equalsIgnoreCase(product.getCode())) {
+                    throw new IllegalArgumentException("Product cannot be deleted because it has sales history.");
+                }
+            }
+        }
+        products.remove(product);
+    }
+
     /** Total value of the inventory at final sale prices. */
     public double calculateInventoryValue() {
         double total = 0;
@@ -179,6 +205,92 @@ public class Store implements Serializable {
         employee.deactivate();
     }
 
+    /** Activates an employee again. */
+    public void activateEmployee(String employeeId) {
+        Employee employee = findEmployeeById(employeeId);
+        if (employee == null) {
+            throw new IllegalArgumentException("Employee not found: " + employeeId);
+        }
+        employee.activate();
+    }
+
+    /** Deletes an employee only when it has no sales history. */
+    public void removeEmployee(String employeeId) {
+        Employee employee = findEmployeeById(employeeId);
+        if (employee == null) {
+            throw new IllegalArgumentException("Employee not found: " + employeeId);
+        }
+        for (Sale sale : sales) {
+            if (sale.getEmployee().getEmployeeId().equalsIgnoreCase(employeeId)) {
+                throw new IllegalArgumentException("Employee cannot be deleted because it has sales history.");
+            }
+        }
+        employees.remove(employee);
+    }
+
+    // ---------- Customers ----------
+
+    public void addCustomer(Customer customer) {
+        if (customer == null) {
+            throw new IllegalArgumentException("Customer cannot be null.");
+        }
+        if (findCustomerById(customer.getCustomerId()) != null) {
+            throw new IllegalArgumentException("Customer id already exists: " + customer.getCustomerId());
+        }
+        customers.add(customer);
+    }
+
+    public ArrayList<Customer> getCustomers() {
+        return new ArrayList<>(customers);
+    }
+
+    public Customer findCustomerById(String customerId) {
+        if (customerId == null) {
+            return null;
+        }
+        for (Customer customer : customers) {
+            if (customer.getCustomerId().equalsIgnoreCase(customerId.trim())) {
+                return customer;
+            }
+        }
+        return null;
+    }
+
+    public ArrayList<Customer> searchCustomersByName(String text) {
+        ArrayList<Customer> result = new ArrayList<>();
+        if (text == null || text.isBlank()) {
+            return result;
+        }
+        String search = text.trim().toLowerCase();
+        for (Customer customer : customers) {
+            if (customer.getFullName().toLowerCase().contains(search)) {
+                result.add(customer);
+            }
+        }
+        return result;
+    }
+
+    public void deactivateCustomer(String customerId) {
+        Customer customer = getExistingCustomer(customerId);
+        customer.deactivate();
+    }
+
+    public void activateCustomer(String customerId) {
+        Customer customer = getExistingCustomer(customerId);
+        customer.activate();
+    }
+
+    public void removeCustomer(String customerId) {
+        Customer customer = getExistingCustomer(customerId);
+        for (Sale sale : sales) {
+            if (sale.getCustomer() != null
+                    && sale.getCustomer().getCustomerId().equalsIgnoreCase(customerId)) {
+                throw new IllegalArgumentException("Customer cannot be deleted because it has sales history.");
+            }
+        }
+        customers.remove(customer);
+    }
+
     // ---------- Sales ----------
 
     /** Registers a sale after checking the rules, and removes the sold units from stock. */
@@ -200,6 +312,15 @@ public class Store implements Serializable {
         }
         if (!sale.getEmployee().isActive()) {
             throw new IllegalArgumentException("The employee is inactive.");
+        }
+        if (sale.getCustomer() != null) {
+            Customer customer = findCustomerById(sale.getCustomer().getCustomerId());
+            if (customer == null) {
+                throw new IllegalArgumentException("The customer is not registered in this store.");
+            }
+            if (!customer.isActive()) {
+                throw new IllegalArgumentException("The customer is inactive.");
+            }
         }
         // Check everything first so no stock is removed if a line fails
         for (SaleItem item : sale.getItems()) {
@@ -235,6 +356,66 @@ public class Store implements Serializable {
         return null;
     }
 
+    /** Returns sales whose date is inside the inclusive range. */
+    public ArrayList<Sale> findSalesByDateRange(LocalDate from, LocalDate to) {
+        if (from == null || to == null) {
+            throw new IllegalArgumentException("Both dates are required.");
+        }
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("The from date cannot be after the to date.");
+        }
+        ArrayList<Sale> result = new ArrayList<>();
+        for (Sale sale : sales) {
+            LocalDate date = sale.getDateTime().toLocalDate();
+            if (!date.isBefore(from) && !date.isAfter(to)) {
+                result.add(sale);
+            }
+        }
+        return result;
+    }
+
+    /** Returns sales that contain a product whose name matches the text. */
+    public ArrayList<Sale> findSalesByProductName(String text) {
+        ArrayList<Sale> result = new ArrayList<>();
+        if (text == null || text.isBlank()) {
+            return result;
+        }
+        String search = text.trim().toLowerCase();
+        for (Sale sale : sales) {
+            for (SaleItem item : sale.getItems()) {
+                if (item.getProduct().getName().toLowerCase().contains(search)) {
+                    result.add(sale);
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Counts units sold in non-cancelled sales within an inclusive date range. */
+    public int calculateUnitsSold(LocalDate from, LocalDate to) {
+        int units = 0;
+        for (Sale sale : findSalesByDateRange(from, to)) {
+            if (!sale.isCancelled()) {
+                for (SaleItem item : sale.getItems()) {
+                    units += item.getQuantity();
+                }
+            }
+        }
+        return units;
+    }
+
+    /** Calculates revenue from non-cancelled sales within an inclusive date range. */
+    public double calculateRevenue(LocalDate from, LocalDate to) {
+        double revenue = 0;
+        for (Sale sale : findSalesByDateRange(from, to)) {
+            if (!sale.isCancelled()) {
+                revenue += sale.calculateTotal();
+            }
+        }
+        return revenue;
+    }
+
     /** Cancels a sale and returns its units to stock. The sale stays in the history. */
     public void cancelSale(String saleId) {
         Sale sale = findSaleById(saleId);
@@ -266,6 +447,14 @@ public class Store implements Serializable {
             throw new IllegalArgumentException("Product not found: " + code);
         }
         return product;
+    }
+
+    private Customer getExistingCustomer(String customerId) {
+        Customer customer = findCustomerById(customerId);
+        if (customer == null) {
+            throw new IllegalArgumentException("Customer not found: " + customerId);
+        }
+        return customer;
     }
 
     private static void validateText(String value, String fieldName) {
