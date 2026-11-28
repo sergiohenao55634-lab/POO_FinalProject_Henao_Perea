@@ -70,4 +70,9 @@ public class Console extends Product {
     public String getCategory() {
         return "Console";
     }
+
+    public void start() {
+        // TODO Auto-generated method stub
+        throw new UnsupportedOperationException("Unimplemented method 'start'");
+    }
 }
